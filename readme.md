@@ -52,12 +52,11 @@ A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink displa
    const char* webhook_url  = "";               // Optional: Home Assistant webhook URL
    ```
 
-3. **Important:** Never commit `secrets.h` to version control. It is already in `.gitignore`.
 
 ### 4. Upload and Run
 
 1. Connect your Inkplate 6 COLOR via USB
-2. Open `Inkplate6COLOR_Hourly_Weather_Station.ino`
+2. Open `inkplate_weather_dashboard.ino`
 3. Click **Upload** (or press Ctrl+U / Cmd+U)
 4. The device will connect to WiFi, fetch weather data, and display it on screen
 5. After displaying, it enters deep sleep and wakes on the schedule below
