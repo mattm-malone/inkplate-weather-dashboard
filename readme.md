@@ -2,7 +2,7 @@
 
 A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink display. Fetches real-time weather data and displays current conditions alongside a 5-hour hourly forecast.
 
-![Weather Station Display](screenshot.jpg)
+<img width="1343" height="1057" alt="screenshot" src="https://github.com/user-attachments/assets/c3e66912-abe5-4300-81aa-b07e8d4f1077" />
 
 ## Features
 
