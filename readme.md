@@ -12,7 +12,7 @@ A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink displa
 - **5-Hour Hourly Forecast** — Displays hourly temperatures, weather icons, and precipitation probability
 - **Low Power Operation** — Deep sleep mode maximizes battery life with adaptive refresh intervals
 - **Real-Time Clock** — Displays current date and time, updated via NTP
-- **Low Battery Alert** — Displays a low batter indicator and sends a Home Assistant notification when battery drops below 20%
+- **Battery Reporting** — Displays a low battery indicator below 20% and can report battery and device status to Home Assistant over MQTT
 
 ## Hardware Required
 
@@ -25,7 +25,7 @@ A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink displa
 ### 1. Set Up Your Development Environment
 
 1. Follow the official [quick start guide](https://soldered.com/documentation/inkplate/6color/quick-start-guide/)
-2. Install [ArduinoJson v6](https://arduinojson.org/v6/doc/)
+2. Install [ArduinoJson v6](https://arduinojson.org/v6/doc/) and [PubSubClient](https://github.com/knolleary/pubsubclient)
 
 ### 2. Get API Credentials
 
@@ -49,7 +49,9 @@ A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink displa
    const char* lat          = "40.7128";        // Your latitude
    const char* lon          = "-74.0060";       // Your longitude
    const char* city         = "New York";       // Display name for your city
-   const char* webhook_url  = "";               // Optional: Home Assistant webhook URL
+   const char* mqtt_host     = "";              // Optional: MQTT broker address
+   const char* mqtt_user     = "";
+   const char* mqtt_password = "";
    ```
 
 
@@ -61,6 +63,15 @@ A low-power weather display built for the Soldered Inkplate 6 COLOR e-ink displa
 4. The device will connect to WiFi, fetch weather data, and display it on screen
 5. After displaying, it enters deep sleep and wakes on the schedule below
 
+#### Using PlatformIO
+
+`platformio.ini` pins compatible versions of the board support and libraries, so you can skip the Arduino IDE setup:
+
+```bash
+pio run -t upload
+pio device monitor
+```
+
 ## Sleep Schedule
 
 The device uses an adaptive refresh schedule to conserve battery:
@@ -71,20 +82,16 @@ The device uses an adaptive refresh schedule to conserve battery:
 | 6 AM – 9 AM | Refreshes every 1 hour |
 | 9 AM – 10 PM | Refreshes every 2 hours |
 
-## Low Battery Alerts (Optional)
+## Home Assistant Reporting (Optional)
 
-When battery drops below 20%, a warning indicator appears on screen. Optionally, a Home Assistant webhook notification can be sent.
+A warning indicator appears on screen when the battery drops below 20%. The device can also report its status to Home Assistant over MQTT each time it wakes: battery level and voltage, Wi-Fi signal, last weather update, weather status, failed reports and restart reason.
 
 To enable:
 
-1. In Home Assistant, create an automation with a **Webhook** trigger and give it an ID (e.g. `inkplate_low_battery`)
-2. Set the webhook URL in `secrets.h`:
-   ```cpp
-   const char* webhook_url = "http://YOUR_HA_IP:8123/api/webhook/inkplate_low_battery";
-   ```
-3. In your HA automation action, access the battery level via `{{ trigger.json.battery }}`
+1. Set up the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) in Home Assistant and create a login for the device on your broker
+2. Set `mqtt_host`, `mqtt_user` and `mqtt_password` in `secrets.h`
 
-Leave `webhook_url` as an empty string to disable this feature.
+A **Weather Inkplate** device then appears in Home Assistant automatically. Its sensors become unavailable after 10 hours without a report. Leave `mqtt_host` empty to disable this feature.
 
 ## Project Structure
 
@@ -128,6 +135,7 @@ The script automatically quantizes colors to the 7-color Inkplate palette (black
 
 - **Inkplate Arduino Library** — Display driver and utilities
 - **ArduinoJson v6** — JSON parsing
+- **PubSubClient** — MQTT reporting
 - **PIL (Pillow)** — Python image processing for icon conversion (only needed if customizing icons)
 
 ## License

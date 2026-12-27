@@ -22,7 +22,9 @@
 #include "secrets.h"
 
 // Delay between API calls and refreshes
-#define DELAY_WIFI_RETRY_SECONDS 5
+#define DELAY_WIFI_RETRY_SECONDS (15 * 60)
+#define MAX_FETCH_ATTEMPTS 4
+#define DELAY_FETCH_RETRY_MS 5000
 
 Inkplate display;
 Network network;
@@ -40,6 +42,9 @@ const uint8_t *s_logos[18] = {
 };
 
 RTC_DATA_ATTR WeatherData weatherData;
+RTC_DATA_ATTR time_t lastUpdateEpoch = 0;     // 0 until an update succeeds; lost on reset or power off
+RTC_DATA_ATTR int failedReports = 0;          // wakes since the last successful MQTT report
+RTC_DATA_ATTR bool updateFailedShown = false; // avoids redrawing the same message every wake
 struct tm currentTimeInfo;
 
 void drawWeather(const WeatherData &data);
@@ -53,19 +58,24 @@ void setup()
 
     if (!display.connectWiFi(ssid, pass, WIFI_TIMEOUT, true))
     {
-        display.clearDisplay();
-        display.setTextSize(3);
-        display.setCursor((display.width() / 2) - 200, display.height() / 2);
-        display.print(F("Unable to connect to "));
-        display.println(F(ssid));
-        display.setCursor((display.width() / 2) - 200, (display.height() / 2) + 30);
-        display.println(F("Please check SSID and PASS!"));
-        display.display();
-        esp_sleep_enable_timer_wakeup(1000L * DELAY_WIFI_RETRY_SECONDS);
+        failedReports++;
+        if (!updateFailedShown)
+        {
+            display.clearDisplay();
+            display.setTextSize(3);
+            display.setCursor((display.width() / 2) - 200, display.height() / 2);
+            display.print(F("Unable to connect to "));
+            display.println(F(ssid));
+            display.setCursor((display.width() / 2) - 200, (display.height() / 2) + 30);
+            display.println(F("Please check SSID and PASS!"));
+            display.display();
+            updateFailedShown = true;
+        }
+        esp_sleep_enable_timer_wakeup(1000000ULL * DELAY_WIFI_RETRY_SECONDS);
         (void)esp_deep_sleep_start();
     }
 
-    configTzTime("EST5EDT,M3.2.0/2,M11.1.0/2", "pool.ntp.org", "time.nist.gov");
+    configTzTime(LOCAL_TZ, "pool.ntp.org", "time.nist.gov");
     delay(5000);
 }
 
@@ -76,32 +86,104 @@ int findIconIndex(const char *abbr) {
     return 0; // fallback to first icon
 }
 
+const char *restartReason()
+{
+    switch (esp_reset_reason())
+    {
+    case ESP_RST_DEEPSLEEP: return "Scheduled wake";
+    case ESP_RST_POWERON: return "Power on or reset button";
+    case ESP_RST_SW: return "Software restart";
+    case ESP_RST_BROWNOUT: return "Low voltage";
+    case ESP_RST_PANIC: return "Crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "Watchdog";
+    default: return "Unknown";
+    }
+}
+
+void reportStatus(float voltage, int percentage)
+{
+    DeviceStatus status = {percentage, voltage, lastUpdateEpoch, failedReports, restartReason()};
+    failedReports = network.publishStatus(status) ? 0 : failedReports + 1;
+}
+
 void loop()
 {
     display.clearDisplay();
 
     currentTimeInfo = network.getTime();
 
+    float batteryVoltage = display.readBattery();
+    int batteryPercentage = calculateBatteryPercentage(batteryVoltage);
+
     Serial.println("Fetching weather data...");
+    int attempts = 1;
     while (!network.getData(weatherData))
     {
+        if (attempts >= MAX_FETCH_ATTEMPTS)
+        {
+            Serial.println("Failed, giving up until next refresh");
+            reportStatus(batteryVoltage, batteryPercentage);
+            if (!updateFailedShown)
+            {
+                drawUpdateFailed();
+                display.display();
+                updateFailedShown = true;
+            }
+            sleepUntilNextRefresh();
+        }
+        attempts++;
         Serial.println("Failed, retrying...");
-        delay(500);
+        delay(DELAY_FETCH_RETRY_MS);
     }
+    lastUpdateEpoch = time(nullptr);
+    updateFailedShown = false;
+    reportStatus(batteryVoltage, batteryPercentage);
 
     drawWeather(weatherData);
     drawCurrent(weatherData);
     drawHourlyForecast(weatherData);
 
-    int batteryPercentage = calculateBatteryPercentage(display.readBattery());
     if (batteryPercentage < 20) {
         drawLowBatteryIndicator(batteryPercentage);
-        network.sendLowBatteryAlert(batteryPercentage);
     }
 
     display.display();
 
     sleepUntilNextRefresh();
+}
+
+void drawUpdateFailed()
+{
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(INKPLATE_BLACK);
+
+    display.setFont(&GothamRnd_Book24pt7b);
+    display.setCursor(40, 170);
+    display.print("Update failed");
+
+    display.setFont(&GothamRnd_Book12pt7b);
+    display.setCursor(40, 220);
+    display.print("Reason: ");
+    display.print(network.weatherStatus);
+    display.setCursor(40, 255);
+    display.print("Will try again automatically.");
+
+    display.setCursor(40, 310);
+    if (lastUpdateEpoch > 0)
+    {
+        struct tm lastUpdate;
+        localtime_r(&lastUpdateEpoch, &lastUpdate);
+        char buf[48];
+        strftime(buf, sizeof(buf), "Last update: %a %b %d, %I:%M%p", &lastUpdate);
+        display.print(buf);
+    }
+    else
+    {
+        display.print("No update since last restart.");
+    }
 }
 
 void drawDottedLine(int x1, int y1, int x2, int y2)

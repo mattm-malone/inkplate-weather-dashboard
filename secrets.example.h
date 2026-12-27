@@ -6,4 +6,7 @@ const char* apiKey = "YourOpenWeatherApiKey";
 const char* lon = "YourLongitude";
 const char* lat = "YourLatitude";
 const char* city = "YourCityName";
-const char* low_bat_webhook_url = "yourLowBatteryWebhookUrl";
+// Optional: MQTT broker for Home Assistant. Leave mqtt_host empty to disable.
+const char* mqtt_host = "";
+const char* mqtt_user = "YourMqttUser";
+const char* mqtt_password = "YourMqttPassword";
